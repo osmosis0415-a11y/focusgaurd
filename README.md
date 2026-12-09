@@ -1,13 +1,12 @@
-# FocusGuard — NEET PG
+# FocusGuard NEET PG v2.0
 
-Privacy-first personal study supervisor. Browser-based, no paid API.
+Browser study timer, topic planning, test logs (+4/-1), spaced recall, local records, optional camera and voice alerts.
 
-## Architecture
-- Study session timer, distraction events and local analytics.
-- Planned integration: [Proctor Vision](https://github.com/Arpanoob/proctor-vision) for browser vision; [StudyGuard AI](https://github.com/sandeep749/StudyGuard-AI) for study supervision concepts. Upstream code and model licenses must be audited before incorporation.
-- NEET PG subject tracking, MCQ scoring and revision planning.
+## Launch
+In GitHub Settings > Pages choose Deploy from a branch, main, /(root), Save. HTTPS is required for camera access. The app shell can work offline after caching; vision requires network access for external modules/models. No camera recordings are stored or transmitted by application code.
 
-Camera monitoring is opt-in. Behaviour estimates are not measurements of attention.
+## Upstream
+Proctor Vision 0.5.0 (MIT, Arpanoob): https://github.com/Arpanoob/proctor-vision — browser SDK loaded from esm.sh. StudyGuard AI (MIT, Sandeep749): https://github.com/Sandeep749/StudyGuard-AI — inspiration for alerts, pause/resume, local analytics; no Python code copied. Drowsiness and posture detection not yet implemented. Dependency/model license and security audit pending.
 
-## Running
-Open index.html in a browser. Camera requires a secure context (HTTPS or localhost). No footage is stored.
+## Validation
+JavaScript parses; live browser, camera accuracy, offline installation and SDK event handling require testing. Vision estimates observable behavior, not concentration. Camera failures fall back to timer-only mode. Tab monitoring is opt-in to allow external lecture sites.
