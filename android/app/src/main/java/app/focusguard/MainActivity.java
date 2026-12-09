@@ -1,0 +1,43 @@
+package app.focusguard;
+import android.Manifest;
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.webkit.*;
+import android.widget.*;
+import android.view.*;
+import org.json.*;
+import java.net.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.*;
+import java.util.concurrent.*;
+
+public class MainActivity extends Activity {
+  private WebView web; private ServerSocket server; private final Handler ui=new Handler(Looper.getMainLooper());
+  private final ExecutorService pool=Executors.newCachedThreadPool();
+  private volatile String snapshot="{\"status\":\"Waiting for phone study screen\"}";
+  private String secret; private boolean phone=false; private long lastPoll=0;
+  private static final String SITE="https://osmosis0415-a11y.github.io/focusgaurd/";
+  private static final int PORT=18765;
+  private EditText address,token;
+  @Override public void onCreate(Bundle b){super.onCreate(b);home();if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2);}
+  private LinearLayout layout(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(24,24,24,24);return l;}
+  private TextView label(String s){TextView t=new TextView(this);t.setText(s);t.setTextSize(17);t.setPadding(0,12,0,12);return t;}
+  private Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());return b;}
+  private void home(){LinearLayout l=layout();l.addView(label("FocusGuard 5.0 alpha"));l.addView(label("Use the phone for supervision and the tablet for DocTutorials. Same trusted Wi-Fi required."));l.addView(button("Phone — supervisor",()->{if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.CAMERA},1);else startPhone();}));address=new EditText(this);address.setHint("Phone IPv4 address");address.setSingleLine();token=new EditText(this);token.setHint("Pairing token from phone");token.setSingleLine();l.addView(address);l.addView(token);l.addView(button("Tablet — start background sync",()->{String a=address.getText().toString().trim(), k=token.getText().toString().trim();if(!validIp(a)||!k.matches("[0-9a-f]{32}")){toast("Enter the phone IPv4 address and 32-character token.");return;}Intent i=new Intent(this,CompanionService.class).putExtra("host",a).putExtra("token",k);startForegroundService(i);toast("Sync started. Open DocTutorials; use the notification controls.");}));l.addView(button("Stop tablet sync",()->stopService(new Intent(this,CompanionService.class))));setContentView(l);}
+  static boolean validIp(String a){if(!a.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))return false;try{for(String x:a.split("\\."))if(Integer.parseInt(x)>255)return false;return a.startsWith("192.168.")||a.startsWith("10.")||(a.startsWith("172.")&&Integer.parseInt(a.split("\\.")[1])>=16&&Integer.parseInt(a.split("\\.")[1])<=31);}catch(Exception e){return false;}}
+  private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==1){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startPhone();else toast("Camera permission declined.");}}
+  private String ip(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces()))for(InetAddress a:Collections.list(n.getInetAddresses()))if(a instanceof Inet4Address&&validIp(a.getHostAddress()))return a.getHostAddress();}catch(Exception ignored){}return "Wi-Fi address unavailable";}
+  private void startPhone(){if(phone)return;stopService(new Intent(this,CompanionService.class));phone=true;getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);byte[] b=new byte[16];new SecureRandom().nextBytes(b);StringBuilder hex=new StringBuilder();for(byte x:b)hex.append(String.format(Locale.US,"%02x",x&255));secret=hex.toString();LinearLayout l=layout();l.setPadding(8,8,8,8);TextView pairing=label("Phone IP: "+ip()+"\nPairing token: "+secret);pairing.setTextIsSelectable(true);l.addView(pairing);l.addView(button("Disconnect / exit supervisor",()->{stopPhone();home();}));web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setMediaPlaybackRequiresUserGesture(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !r.getUrl().toString().startsWith(SITE);}});web.setWebChromeClient(new WebChromeClient(){@Override public void onPermissionRequest(PermissionRequest r){runOnUiThread(()->{if(r.getOrigin().toString().equals("https://osmosis0415-a11y.github.io/")||r.getOrigin().toString().equals("https://osmosis0415-a11y.github.io")){if(Arrays.asList(r.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)&&checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});else r.deny();}else r.deny();});}});l.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(l);web.loadUrl(SITE+"?native=5");pool.execute(()->serve());ui.post(poll);}
+  private final Runnable poll=new Runnable(){public void run(){if(!phone||web==null)return;web.evaluateJavascript("(function(){try{return JSON.stringify({status:document.getElementById('status').textContent,clock:document.getElementById('clock').textContent,subject:document.getElementById('subject').value,active:active,running:running,phase:phaseUntil?phaseNames[phaseIndex]:''})}catch(e){return JSON.stringify({status:'Loading study screen'})}})()",v->{try{Object decoded=new JSONTokener(v).nextValue();if(decoded instanceof String){new JSONObject((String)decoded);snapshot=(String)decoded;lastPoll=SystemClock.elapsedRealtime();}}catch(Exception ignored){}});ui.postDelayed(this,1000);}};
+  private void serve(){try(ServerSocket s=new ServerSocket()){s.setReuseAddress(true);s.bind(new InetSocketAddress(PORT));server=s;while(phone&&!s.isClosed()){Socket c=s.accept();pool.execute(()->handle(c));}}catch(Exception e){ui.post(()->{if(phone)toast("Phone network server unavailable.");});}}
+  private void handle(Socket c){try(Socket x=c){x.setSoTimeout(4000);BufferedReader in=new BufferedReader(new InputStreamReader(x.getInputStream(),StandardCharsets.UTF_8));String line=in.readLine();if(line==null||line.length()>2048)return;String auth="";for(int j=0;j<40;j++){String h=in.readLine();if(h==null||h.isEmpty())break;if(h.length()>2048)return;if(h.toLowerCase(Locale.US).startsWith("authorization:"))auth=h.substring(14).trim();}String[] parts=line.split(" ");if(parts.length<3||!auth.equals("Bearer "+secret)){reply(x,403,"{}");return;}String path=parts[1];if(parts[0].equals("GET")&&path.equals("/state")){reply(x,200,SystemClock.elapsedRealtime()-lastPoll>7000?"{\"status\":\"Phone screen not responding\"}":snapshot);return;}if(parts[0].equals("POST")&&Arrays.asList("/pause","/resume","/finish","/start").contains(path)){String code=path.equals("/pause")?"if(running)pause()":path.equals("/resume")?"if(active&&!running&&!resetUntil)resume()":path.equals("/finish")?"if(active)finish()":"if(!active&&!phaseUntil)document.getElementById('start').click()";ui.post(()->{if(phone&&web!=null)web.evaluateJavascript("try{"+code+"}catch(e){}",null);});reply(x,202,"{}");return;}reply(x,404,"{}");}catch(Exception ignored){}}
+  private void reply(Socket s,int status,String body)throws IOException{byte[] b=body.getBytes(StandardCharsets.UTF_8);OutputStream out=s.getOutputStream();out.write(("HTTP/1.1 "+status+" Result\r\nContent-Type: application/json\r\nContent-Length: "+b.length+"\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(b);out.flush();}
+  private void stopPhone(){phone=false;ui.removeCallbacks(poll);try{if(server!=null)server.close();}catch(Exception ignored){}server=null;if(web!=null){web.evaluateJavascript("try{stop()}catch(e){}",null);web.destroy();web=null;}getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
+  @Override protected void onDestroy(){stopPhone();pool.shutdownNow();super.onDestroy();}
+}
