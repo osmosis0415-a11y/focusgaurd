@@ -1,4 +1,4 @@
 plugins { id 'com.android.application' }
-android { namespace 'app.focusguard'; compileSdk 35; defaultConfig { applicationId 'app.focusguard'; minSdk 30; targetSdk 35; versionCode 7; versionName '5.2-alpha' } }
+android { namespace 'app.focusguard'; compileSdk 35; defaultConfig { applicationId 'app.focusguard'; minSdk 30; targetSdk 35; versionCode 8; versionName '6.0-preview' } }
 
 dependencies { implementation 'com.journeyapps:zxing-android-embedded:4.3.0' }
